@@ -3,6 +3,9 @@ import datetime as dt
 import json
 import math
 import subprocess
+import shutil
+import tempfile
+from pathlib import Path
 import sys
 import unittest
 from zoneinfo import ZoneInfo
@@ -11,10 +14,10 @@ HOST, MOD = sys.argv[1:]
 sys.argv[1:] = []
 
 
-def event(iso):
+def event(iso, mod=MOD):
     stamp = int(dt.datetime.fromisoformat(iso).timestamp())
     values = json.loads(subprocess.check_output(
-        [HOST, "--mod-event", MOD, "clock.changed", json.dumps({"unixSeconds": stamp})],
+        [HOST, "--mod-event", str(mod), "clock.changed", json.dumps({"unixSeconds": stamp})],
         text=True,
     ))
     return {entry["key"].removeprefix("sandclock-sky:"): entry["value"] for entry in values}
@@ -47,6 +50,25 @@ class LocalSky(unittest.TestCase):
                 self.assertAlmostEqual(sample["moon_illuminated"], expected, delta=tolerance)
                 self.assertTrue(math.isfinite(sample["moon_elevation"]))
                 self.assertIn(sample["moon_visible"], [True, False])
+
+    def test_v1_style_and_location_independent_phase(self):
+        time = "2026-12-17T05:42+00:00"
+        local = event(time)
+        self.assertEqual(local["disc_color"], "#FFEFA8")
+        self.assertEqual(local["disc_radius"], 42)
+        self.assertEqual(local["moon_phase_name"], "first-quarter")
+        self.assertGreater(local["moon_distance_km"], 350_000)
+        self.assertLess(local["moon_distance_km"], 410_000)
+        with tempfile.TemporaryDirectory() as tmp:
+            copy = Path(tmp) / "sky"
+            shutil.copytree(MOD, copy)
+            settings = copy / "settings.json"
+            observer = json.loads(settings.read_text())
+            observer.update(latitude=-33.87, longitude=151.21)
+            settings.write_text(json.dumps(observer))
+            other = event(time, copy)
+            self.assertAlmostEqual(local["moon_illuminated"], other["moon_illuminated"], places=12)
+            self.assertGreater(abs(local["moon_elevation"] - other["moon_elevation"]), 10.0)
 
     def test_dst_does_not_move_the_sky_by_an_hour(self):
         first, second = "2026-10-25T00:59:59+00:00", "2026-10-25T01:00:00+00:00"
