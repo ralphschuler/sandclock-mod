@@ -38,3 +38,13 @@ jobs:
           host="$PWD/checked-engine/native/target/debug/sand-host"
           "$host" --home "$PWD" --offline --check
           python3 v2/checks/sky.py "$host" "$PWD/v2/sky"
+      - name: Render real 1280 × 400 frames via ScriptScene
+        run: |
+          cp v2/checks/render_preview.rs checked-engine/native/examples/sandclock_sky_preview.rs
+          cargo +1.100.0 run --locked --manifest-path checked-engine/native/Cargo.toml --example sandclock_sky_preview -- "$PWD/v2/sky" "$PWD/sky-preview"
+          python3 v2/checks/preview_png.py sky-preview
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: sandclock-v2-sky
+          path: sky-preview/*.png
+          if-no-files-found: error
