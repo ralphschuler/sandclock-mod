@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "id": "sandclock-sky",
+  "settings": "settings.json",
+  "events": {
+    "clock.changed": {
+      "file": "scripts/sky.rhai",
+      "function": "clock"
+    }
+  }
+}

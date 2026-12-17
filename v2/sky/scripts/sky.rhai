@@ -1,0 +1,1 @@
+fn clock(event) { #{} }
