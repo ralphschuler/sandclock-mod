@@ -70,6 +70,8 @@ fn sky_at(seconds, latitude, longitude) {
         sun: horizontal(sun_lon, 0.0, obliquity, sidereal, latitude, 0.0),
         moon: horizontal(lunar.longitude, lunar.latitude, obliquity, sidereal, latitude, 1.0 / lunar.distance),
         illuminated: illuminated,
+        moon_distance_km: lunar.distance * 6378.14,
+        phase_angle: phase,
         waxing: phase < 180.0
     }
 }
@@ -106,23 +108,56 @@ fn scene_position(body, settings, visible) {
     }
 }
 
-// Stylized phase mask. The numeric illuminated fraction is astronomical;
-// the two-circle silhouette is a visual approximation.
-fn moon_mask(sun, moon, location, lit, visible, waxing) {
-    if !visible || lit >= 0.995 { return #{ x: -256, y: -256 }; }
+// The legacy renderer uses a warm circle with a circular cutout.
+// Retain that silhouette, but solve the cutout overlap against the actual
+// illuminated fraction instead of always drawing the same crescent.
+fn segment_area(radius, x) {
+    let squared = radius * radius;
+    let cosine = min(1.0, max(-1.0, x / radius));
+    squared * acos(cosine) - x * sqrt(max(0.0, squared - x * x))
+}
+
+fn lit_area_fraction(radius, shadow, offset) {
+    if offset >= radius + shadow { return 1.0; }
+    if offset <= radius - shadow { return 1.0 - shadow * shadow / (radius * radius); }
+    let cut = (offset * offset + radius * radius - shadow * shadow) / (2.0 * offset);
+    let dark_area = segment_area(radius, cut) + segment_area(shadow, offset - cut);
+    clamp01(1.0 - dark_area / (PI() * radius * radius))
+}
+
+fn moon_mask(sun, moon, location, lit, visible, waxing, settings) {
+    if !visible || lit >= 0.995 { return #{ x: -256, y: -256, radius: 0 }; }
+    let radius = to_float(settings.discRadius);
+    let legacy_ratio = settings.moonCutoutAreaRatio * 1.0;
+    let shadow_px = to_int(round(radius * sqrt(max(legacy_ratio, 1.0 - lit * 0.5))));
+    let shadow = to_float(shadow_px);
+    let lo = 0.0;
+    let hi = radius + shadow;
+    for i in 0..12 {
+        let middle = (lo + hi) * 0.5;
+        if lit_area_fraction(radius, shadow, middle) < lit { lo = middle; }
+        else { hi = middle; }
+    }
+    let offset = (hi + lo) * 0.5;
     let az = sun.azimuth - moon.azimuth;
     let x = cd(sun.elevation) * sd(az);
     let y = sd(sun.elevation) * cd(moon.elevation) - cd(sun.elevation) * sd(moon.elevation) * cd(az);
     let magnitude = hypot(x, y);
-    let offset = 38.0 * lit;
+    let direction = if waxing { 1.0 } else { -1.0 };
     if magnitude < 0.0001 {
-        let sign = if waxing { 1.0 } else { -1.0 };
-        return #{ x: location.x - to_int(round(offset * sign)), y: location.y };
+        return #{ x: location.x - to_int(round(offset * direction)), y: location.y, radius: shadow_px };
     }
     #{
         x: location.x - to_int(round(offset * x / magnitude)),
-        y: location.y + to_int(round(offset * y / magnitude))
+        y: location.y + to_int(round(offset * y / magnitude)),
+        radius: shadow_px
     }
+}
+
+fn phase_name(phase_angle) {
+    let names = ["new-moon", "waxing-crescent", "first-quarter", "waxing-gibbous",
+        "full-moon", "waning-gibbous", "last-quarter", "waning-crescent"];
+    names[to_int(floor(wrap(phase_angle + 22.5) / 45.0))]
 }
 
 fn clock(event) {
@@ -131,8 +166,10 @@ fn clock(event) {
     let latitude = settings.latitude * 1.0;
     let longitude = settings.longitude * 1.0;
     if seconds < 946684800 || seconds >= 4102444800 || latitude < -90.0 || latitude > 90.0
-        || longitude < -180.0 || longitude > 180.0 {
-        throw "Expected a UTC timestamp during 2000–2099 and valid observer coordinates";
+        || longitude < -180.0 || longitude > 180.0
+        || settings.discRadius < 1 || settings.discRadius > 96
+        || settings.moonCutoutAreaRatio <= 0.0 || settings.moonCutoutAreaRatio > 1.0 {
+        throw "Sky needs valid UTC time, observer coordinates and disk settings";
     }
     let now = sky_at(seconds, latitude, longitude);
     let sun_visible = now.sun.elevation > -0.833;
@@ -140,8 +177,9 @@ fn clock(event) {
     let day = smooth(-12.0, 20.0, now.sun.elevation);
     let moon_light = 0.12 * now.illuminated * smooth(0.0, 35.0, now.moon.elevation) * (1.0 - day);
     let sun = scene_position(now.sun, settings, sun_visible);
-    let moon = scene_position(now.moon, settings, moon_visible);
-    let mask = moon_mask(now.sun, now.moon, moon, now.illuminated, moon_visible, now.waxing);
+    let draw_moon = moon_visible && now.illuminated > 0.003;
+    let moon = scene_position(now.moon, settings, draw_moon);
+    let mask = moon_mask(now.sun, now.moon, moon, now.illuminated, draw_moon, now.waxing, settings);
     #{
         "sandclock-sky:sky": sky_color(settings, now.sun.elevation),
         "sandclock-sky:ambient": to_int(round(lerp(settings.nightAmbient, settings.dayAmbient, clamp01(day + moon_light)))),
@@ -152,6 +190,11 @@ fn clock(event) {
         "sandclock-sky:moon_elevation": now.moon.elevation,
         "sandclock-sky:moon_visible": moon_visible,
         "sandclock-sky:moon_illuminated": now.illuminated,
+        "sandclock-sky:moon_distance_km": now.moon_distance_km,
+        "sandclock-sky:moon_phase_name": phase_name(now.phase_angle),
+        "sandclock-sky:disc_color": settings.discColor,
+        "sandclock-sky:disc_radius": settings.discRadius,
+        "sandclock-sky:mask_radius": mask.radius,
         "sandclock-sky:moon_waxing": now.waxing,
         "sandclock-sky:sun_x": sun.x, "sandclock-sky:sun_y": sun.y,
         "sandclock-sky:moon_x": moon.x, "sandclock-sky:moon_y": moon.y,

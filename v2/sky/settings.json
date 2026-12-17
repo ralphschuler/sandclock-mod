@@ -20,5 +20,8 @@
     201
   ],
   "nightAmbient": 28,
-  "dayAmbient": 255
+  "dayAmbient": 255,
+  "discColor": "#FFEFA8",
+  "discRadius": 42,
+  "moonCutoutAreaRatio": 0.8333333333333334
 }
