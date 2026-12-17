@@ -1,0 +1,50 @@
+name: Offline Sandclock sky
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: offline-sky-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sky:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.100.0 --profile minimal
+      - id: pin
+        run: |
+          pin=$(cat v2/engine-pin.txt)
+          [[ "$pin" =~ ^[0-9a-f]{40}$ ]]
+          echo "ref=$pin" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: ralphschuler/sand-engine
+          ref: ${{ steps.pin.outputs.ref }}
+          path: checked-engine
+          persist-credentials: false
+      - name: Build pinned host
+        run: cargo +1.100.0 build --locked --manifest-path checked-engine/native/Cargo.toml --bin sand-host
+      - name: Check legacy data mod and real Rhai astronomical outputs
+        run: |
+          host="$PWD/checked-engine/native/target/debug/sand-host"
+          "$host" --home "$PWD" --offline --check
+          python3 v2/checks/sky.py "$host" "$PWD/v2/sky"
+      - name: Render real 1280 × 400 frames via ScriptScene
+        run: |
+          cp v2/checks/render_preview.rs checked-engine/native/examples/sandclock_sky_preview.rs
+          cargo +1.100.0 run --locked --manifest-path checked-engine/native/Cargo.toml --example sandclock_sky_preview -- "$PWD/v2/sky" "$PWD/sky-preview"
+          python3 v2/checks/preview_png.py sky-preview
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: sandclock-v2-sky
+          path: sky-preview/*.png
+          if-no-files-found: error
