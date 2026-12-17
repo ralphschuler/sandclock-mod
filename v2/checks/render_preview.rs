@@ -18,7 +18,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("full-moon-night", 1798075680_i64),
         ("waxing-moon", 1782071400_i64),
     ] {
-        scene.dispatch("clock.changed", json!({"unixSeconds": unix}))?;
+        scene.dispatch_at("runtime.update", json!({}), unix)?;
         let pixels = scene.frame();
         let mut ppm = format!("P6\n{width} {height}\n255\n").into_bytes();
         for pixel in &pixels {

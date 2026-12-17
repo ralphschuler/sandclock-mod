@@ -17,7 +17,7 @@ sys.argv[1:] = []
 def event(iso, mod=MOD):
     stamp = int(dt.datetime.fromisoformat(iso).timestamp())
     values = json.loads(subprocess.check_output(
-        [HOST, "--mod-event", str(mod), "clock.changed", json.dumps({"unixSeconds": stamp})],
+        [HOST, "--mod-event", str(mod), "runtime.update", "{}", "--at-unix", str(stamp)],
         text=True,
     ))
     return {entry["key"].removeprefix("sandclock-sky:"): entry["value"] for entry in values}
@@ -69,6 +69,22 @@ class LocalSky(unittest.TestCase):
             other = event(time, copy)
             self.assertAlmostEqual(local["moon_illuminated"], other["moon_illuminated"], places=12)
             self.assertGreater(abs(local["moon_elevation"] - other["moon_elevation"]), 10.0)
+
+    def test_clock_is_a_script_read_not_a_special_event_payload(self):
+        stamp = "2026-12-24T01:28+00:00"
+        ts = str(int(dt.datetime.fromisoformat(stamp).timestamp()))
+        injected_data = json.dumps({"unixSeconds": 946684800})
+        result = json.loads(subprocess.check_output(
+            [HOST, "--mod-event", MOD, "runtime.update", injected_data, "--at-unix", ts],
+            text=True,
+        ))
+        values = {row["key"].removeprefix("sandclock-sky:"): row["value"] for row in result}
+        self.assertEqual(values, event(stamp))
+        legacy = json.loads(subprocess.check_output(
+            [HOST, "--mod-event", MOD, "clock.changed", injected_data, "--at-unix", ts],
+            text=True,
+        ))
+        self.assertEqual(legacy, [], "the new package does not subscribe to the legacy clock event")
 
     def test_dst_does_not_move_the_sky_by_an_hour(self):
         first, second = "2026-10-25T00:59:59+00:00", "2026-10-25T01:00:00+00:00"
