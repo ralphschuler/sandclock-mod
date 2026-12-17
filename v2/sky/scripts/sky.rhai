@@ -160,9 +160,9 @@ fn phase_name(phase_angle) {
     names[to_int(floor(wrap(phase_angle + 22.5) / 45.0))]
 }
 
-fn clock(event) {
+fn update(event) {
     let settings = event.settings;
-    let seconds = event.input.unixSeconds;
+    let seconds = unix_seconds();
     let latitude = settings.latitude * 1.0;
     let longitude = settings.longitude * 1.0;
     if seconds < 946684800 || seconds >= 4102444800 || latitude < -90.0 || latitude > 90.0

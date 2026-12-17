@@ -3,9 +3,12 @@
   "id": "sandclock-sky",
   "settings": "settings.json",
   "events": {
-    "clock.changed": {
+    "runtime.update": {
       "file": "scripts/sky.rhai",
-      "function": "clock"
+      "function": "update"
     }
-  }
+  },
+  "capabilities": [
+    "time.read"
+  ]
 }
